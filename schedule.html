@@ -57,21 +57,51 @@ src="https://www.facebook.com/tr?id=786554944176617&ev=PageView&noscript=1"
 </div>
 
 <!-- Schedule Section -->
-<section style="padding: 120px 24px 0; max-width: 900px; margin: 0 auto; text-align: center;">
-  <h1 style="font-family: var(--serif); font-style: italic; font-weight: 400; font-size: clamp(2rem, 4vw, 3rem); color: var(--ink); margin-bottom: 8px;">Schedule Your Session</h1>
-  <p style="font-family: var(--sans); font-size: 0.6rem; letter-spacing: 0.25em; text-transform: uppercase; color: var(--muted); margin-bottom: 48px;">Select a date &amp; time below</p>
+<section style="padding: 120px 24px 0; max-width: 1040px; margin: 0 auto;">
+  <div style="text-align: center;">
+    <h1 style="font-family: var(--serif); font-style: italic; font-weight: 400; font-size: clamp(2rem, 4vw, 3rem); color: var(--ink); margin-bottom: 8px;">Schedule Your Session</h1>
+    <p style="font-family: var(--sans); font-size: 0.6rem; letter-spacing: 0.25em; text-transform: uppercase; color: var(--muted); margin-bottom: 48px;">Select a date &amp; time below</p>
+  </div>
 
   <!-- Calendly inline widget begin -->
-  <div class="calendly-inline-widget" data-url="https://calendly.com/marco-mwp/1-hour-portrait-session?hide_event_type_details=1&hide_gdpr_banner=1" style="min-width:320px;height:1100px;"></div>
-  <script type="text/javascript" src="https://assets.calendly.com/assets/external/widget.js" async></script>
+  <!-- NOTE: no class="calendly-inline-widget" / data-url here on purpose. Those
+       make widget.js auto-mount; we mount manually below so there is exactly one
+       iframe and we control when it re-renders. -->
+  <div id="calendlyEmbed" style="min-width:320px;width:100%;height:1000px;"></div>
+  <script src="https://assets.calendly.com/assets/external/widget.js"></script>
   <script>
-  // Lock Calendly iframe height to prevent page jumping
-  window.addEventListener('message', function(e) {
-    if (e.data.event && e.data.event === 'calendly.page_height') {
-      var iframe = document.querySelector('.calendly-inline-widget iframe');
-      if (iframe) iframe.style.height = '1100px';
+  (function () {
+    var EL  = document.getElementById('calendlyEmbed');
+    var URL = 'https://calendly.com/marco-mwp/1-hour-portrait-session'
+            + '?hide_event_type_details=1&hide_gdpr_banner=1';
+    var lastWidth = 0;
+
+    function mount() {
+      if (!window.Calendly || !EL) return;
+      EL.innerHTML = '';
+      Calendly.initInlineWidget({ url: URL, parentElement: EL });
+      lastWidth = EL.clientWidth;
     }
-  });
+    mount();
+
+    // Calendly builds its date grid once and does NOT reflow when the container
+    // changes width. After a resize the columns keep their old positions, which
+    // is what pushed Saturday on top of Sunday. Re-mount on a real width change.
+    var t;
+    window.addEventListener('resize', function () {
+      clearTimeout(t);
+      t = setTimeout(function () {
+        if (Math.abs(EL.clientWidth - lastWidth) > 40) mount();
+      }, 250);
+    });
+
+    // Use the height Calendly reports instead of forcing a fixed one.
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.data.event !== 'calendly.page_height') return;
+      var h = parseInt(e.data.payload && e.data.payload.height, 10);
+      if (h) EL.style.height = Math.max(h, 700) + 'px';
+    });
+  })();
   </script>
   <!-- Calendly inline widget end -->
 </section>
