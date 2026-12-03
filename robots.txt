@@ -1,6 +1,39 @@
+# Marco Wang Photography
+# Search and AI answer engines may crawl the public site.
+
 User-agent: *
 Allow: /
 Disallow: /storyboard.html
+Disallow: /storyboard
 Disallow: /wireframe.html
+Disallow: /wireframe
+
+# Explicit allows so AI crawlers stay welcome even if the wildcard group changes.
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Bytespider
+Allow: /
 
 Sitemap: https://www.marcowang.com/sitemap.xml

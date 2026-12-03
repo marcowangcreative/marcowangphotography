@@ -1872,9 +1872,34 @@ footer {
   max-width: 1800px; margin: 0 auto; align-items: end;
 }
 .ds-grid-trio img { width: 100%; height: auto; object-fit: cover; }
-.ds-grid-trio img:nth-child(1) { aspect-ratio: 2/3; }
-.ds-grid-trio img:nth-child(2) { aspect-ratio: 3/4; transform: translateY(-80px); }
-.ds-grid-trio img:nth-child(3) { aspect-ratio: 4/5; }
+.ds-grid-trio > img:nth-child(1),
+.ds-grid-trio > picture:nth-child(1) img { aspect-ratio: 2/3; }
+.ds-grid-trio > img:nth-child(2),
+.ds-grid-trio > picture:nth-child(2) img { aspect-ratio: 3/4; }
+.ds-grid-trio > img:nth-child(2),
+.ds-grid-trio > picture:nth-child(2) { transform: translateY(-80px); }
+.ds-grid-trio > img:nth-child(3),
+.ds-grid-trio > picture:nth-child(3) img { aspect-ratio: 4/5; }
+/* Responsive <picture> wrappers keep the same box as the img they contain. */
+.ds-gallery-flow picture,
+.scattered-trio picture { display: block; max-width: 100%; }
+.ds-full-img picture,
+.scattered-photo picture,
+.ds-asym-main picture,
+.ds-asym-sub picture,
+.ds-grid-three-across picture,
+.ds-grid-lv-pair picture,
+.ds-grid-lv-trio picture,
+.ds-masonry-2 picture,
+.ds-grid-offset picture,
+.ds-grid-trio picture { width: 100%; }
+.scattered-photo picture { height: 100%; }
+.ds-gallery-flow picture img,
+.scattered-trio picture img { vertical-align: top; }
+.ds-masonry-2 picture { break-inside: avoid; }
+.ds-slider-framed picture.framed-slide img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
 
 /* Opening Sequence — tight spacing override */
 .ds-opening-sequence {
@@ -2421,7 +2446,8 @@ footer {
   .scattered-photo-3 { width: 50%; height: 40%; bottom: 2%; right: 2%; top: auto; transform: rotate(-1.8deg); }
   .ds-grid-lv-pair { grid-template-columns: 1fr; gap: 16px; padding: 0 24px; margin: 0 auto; }
   .ds-grid-lv-trio { grid-template-columns: 1fr; gap: 16px; padding: 0 24px; margin: 30px auto; }
-  .ds-grid-trio img:nth-child(2) { transform: none; }
+  .ds-grid-trio > img:nth-child(2),
+  .ds-grid-trio > picture:nth-child(2) { transform: none; }
   .ds-pull-quote { padding: 0 24px; }
   .ds-pull-quote p { font-size: clamp(1.5rem, 5vw, 2.5rem); }
   .ds-grid-offset {

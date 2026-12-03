@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node scripts/build-galleries.mjs",
+  "buildCommand": "node scripts/build-galleries.mjs && node scripts/optimize-gallery-images.mjs",
   "installCommand": "npm install",
   "outputDirectory": ".",
   "framework": null,

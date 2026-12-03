@@ -74,7 +74,7 @@ function renderRelated(related) {
   const cards = related.map((r) => {
     const hero = r.hero_image_url
       || (r.image_folder ? `${r.image_folder}/hero-1.jpg` : '');
-    return `    <a href="gallery-${esc(r.slug)}.html" style="text-decoration:none; color:var(--ink); flex:1; min-width:200px; max-width:300px;">
+    return `    <a href="/gallery-${esc(r.slug)}" style="text-decoration:none; color:var(--ink); flex:1; min-width:200px; max-width:300px;">
       <img src="${esc(hero)}" alt="${esc(r.display_name)} wedding" style="width:100%; aspect-ratio:3/2; object-fit:cover; margin-bottom:12px;" loading="lazy">
       <span style="font-family:var(--serif); font-style:italic; font-size:1.1rem;">${esc(r.display_name)}</span><br>
       <span style="font-family:var(--sans); font-size:0.5rem; letter-spacing:0.2em; text-transform:uppercase; color:var(--muted);">${esc(r.venue_display || '')}</span>
