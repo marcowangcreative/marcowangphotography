@@ -2,7 +2,9 @@
 // Build responsive AVIF/WebP/JPEG derivatives for gallery pages and
 // rewrite <img> tags to <picture> with srcset, dimensions, and lazy loading.
 // Originals stay in place. Derivatives live in a sibling mw-src/ folder.
-// Idempotent: images already marked data-orig are left as authored.
+// Markup that already has data-orig is left as authored, but every derivative
+// that markup references is still generated from the original. A clean
+// checkout (where mw-src/ is gitignored) must recreate those files.
 
 import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { dirname, join, basename, extname, relative } from 'node:path';
@@ -204,13 +206,84 @@ function rewriteTag(tag, before, derived, absPath) {
   return `<picture${pictureClass}><source type="image/avif" srcset="${escAttr(srcsetFor(variants, 'avif'))}" sizes="${escAttr(sizes)}"><source type="image/webp" srcset="${escAttr(srcsetFor(variants, 'webp'))}" sizes="${escAttr(sizes)}">${img}</picture>`;
 }
 
-function shouldSkip(tag, map) {
-  const src = map.get('src')?.value || '';
+function isExternalOrEmpty(src) {
   if (!src || src.startsWith('data:') || src.startsWith('http://') || src.startsWith('https://')) return true;
   if (src.includes('.svg') || src.includes('facebook.com')) return true;
-  if (map.get('data-orig')) return true;
-  if ((map.get('id')?.value || '') === 'lbImg') return true;
   return false;
+}
+
+function decodeUrlPath(url) {
+  return decodeURIComponent(url.split('?')[0]);
+}
+
+function collectLocalUrls(fragment) {
+  const urls = [];
+  for (const m of fragment.matchAll(/\b(?:src|srcset)\s*=\s*"([^"]*)"/gi)) {
+    for (const part of m[1].split(',')) {
+      const url = part.trim().split(/\s+/)[0];
+      if (!url || isExternalOrEmpty(url)) continue;
+      urls.push(decodeUrlPath(url));
+    }
+  }
+  return urls;
+}
+
+function masterFromDataOrig(value) {
+  const rel = decodeUrlPath(value).replace(/^\//, '');
+  return join(ROOT, rel);
+}
+
+// Create exactly the mw-src files a picture already points at.
+async function ensureReferenced(origAbs, relUrls) {
+  const pending = [];
+  for (const rel of relUrls) {
+    if (!rel.includes('mw-src/')) continue;
+    const abs = join(ROOT, rel);
+    const widthMatch = basename(abs).match(/\.w(\d+)\.(avif|webp|jpe?g)$/i);
+    if (!widthMatch) {
+      throw new Error(`unrecognized derivative name: ${rel}`);
+    }
+    let ready = false;
+    try {
+      const st = await stat(abs);
+      ready = st.size >= 32;
+    } catch { /* missing */ }
+    if (!ready) {
+      pending.push({
+        abs,
+        width: Number(widthMatch[1]),
+        ext: widthMatch[2].toLowerCase() === 'jpeg' ? 'jpg' : widthMatch[2].toLowerCase(),
+      });
+    }
+  }
+  if (!pending.length) return 0;
+  let origStat;
+  try { origStat = await stat(origAbs); } catch { origStat = null; }
+  if (!origStat || !origStat.isFile()) {
+    throw new Error(`original missing for derivatives: ${relative(ROOT, origAbs)}`);
+  }
+  const input = await readFile(origAbs);
+  const byWidth = new Map();
+  for (const item of pending) {
+    if (!byWidth.has(item.width)) byWidth.set(item.width, []);
+    byWidth.get(item.width).push(item);
+  }
+  let created = 0;
+  for (const [width, items] of byWidth) {
+    await mkdir(dirname(items[0].abs), { recursive: true });
+    const resized = sharp(input, { failOn: 'none' }).rotate().resize({
+      width,
+      withoutEnlargement: true,
+    });
+    await Promise.all(items.map((item) => {
+      const pipe = resized.clone();
+      if (item.ext === 'avif') return pipe.avif({ quality: 62, effort: 2 }).toFile(item.abs);
+      if (item.ext === 'webp') return pipe.webp({ quality: 84, effort: 4 }).toFile(item.abs);
+      return pipe.jpeg({ quality: 82, mozjpeg: true }).toFile(item.abs);
+    }));
+    created += items.length;
+  }
+  return created;
 }
 
 async function mapPool(items, limit, fn) {
@@ -230,26 +303,51 @@ async function processHtml(file) {
   const html = await readFile(file, 'utf8');
   const re = /<img\b[^>]*>/gi;
   const matches = [...html.matchAll(re)];
+
+  // Pictures already rewritten: generate every mw-src URL from data-orig.
+  const ensured = new Map();
+  for (const picture of html.matchAll(/<picture\b[^>]*>[\s\S]*?<\/picture>/gi)) {
+    const block = picture[0];
+    const origAttr = block.match(/\bdata-orig="([^"]+)"/i);
+    if (!origAttr) continue;
+    const abs = masterFromDataOrig(origAttr[1]);
+    if (!ensured.has(abs)) ensured.set(abs, new Set());
+    for (const rel of collectLocalUrls(block)) ensured.get(abs).add(rel);
+  }
+
   const jobs = [];
   for (const m of matches) {
     const tag = m[0];
     const attrs = parseAttrs(tag);
     const map = attrMap(attrs);
-    if (shouldSkip(tag, map)) continue;
-    const src = decodeURIComponent(map.get('src').value.split('?')[0]);
-    const abs = join(dirname(file), src);
+    if (map.get('data-orig')) continue;
+    const src = map.get('src')?.value || '';
+    if (isExternalOrEmpty(src) || (map.get('id')?.value || '') === 'lbImg') continue;
+    const abs = join(dirname(file), decodeUrlPath(src));
     let st;
     try { st = await stat(abs); } catch { st = null; }
     const ext = extname(abs).toLowerCase();
     if (!st || !st.isFile() || !RASTER.has(ext)) continue;
     jobs.push(abs);
   }
-  await mapPool([...new Set(jobs)], 4, async (abs) => {
+
+  const failures = [];
+  const counts = await mapPool([...ensured.entries()], 4, async ([abs, rels]) => {
     try {
-      await ensureDerivatives(abs);
+      return await ensureReferenced(abs, rels);
     } catch (err) {
-      console.error(`  ! ${relative(ROOT, abs)}: ${err.message}`);
+      failures.push(`${relative(ROOT, abs)}: ${err.message}`);
+      return 0;
     }
+  });
+  const created = counts.reduce((sum, n) => sum + (n || 0), 0);
+  if (failures.length) {
+    for (const line of failures) console.error(`  ! ${line}`);
+    throw new Error(`${failures.length} derivative builds failed in ${basename(file)}`);
+  }
+
+  await mapPool([...new Set(jobs)], 4, async (abs) => {
+    await ensureDerivatives(abs);
   });
 
   let cursor = 0;
@@ -264,14 +362,14 @@ async function processHtml(file) {
     out += html.slice(cursor, start);
     const attrs = parseAttrs(tag);
     const map = attrMap(attrs);
-    if (shouldSkip(tag, map)) {
+    const src = map.get('src')?.value || '';
+    if (map.get('data-orig') || isExternalOrEmpty(src) || (map.get('id')?.value || '') === 'lbImg') {
       out += tag;
       skipped++;
       cursor = start + tag.length;
       continue;
     }
-    const src = decodeURIComponent(map.get('src').value.split('?')[0]);
-    const abs = join(dirname(file), src);
+    const abs = join(dirname(file), decodeUrlPath(src));
     let st;
     try { st = await stat(abs); } catch { st = null; }
     const ext = extname(abs).toLowerCase();
@@ -308,7 +406,7 @@ async function processHtml(file) {
     });
     await writeFile(file, out);
   }
-  return { changed, skipped, used, htmlBytes: Buffer.byteLength(out) };
+  return { changed, skipped, used, created, originals: ensured.size, htmlBytes: Buffer.byteLength(out) };
 }
 
 function pickVariant(variants, target) {
@@ -384,9 +482,30 @@ async function main() {
       ms: Date.now() - t0,
     };
     const mb = (n) => (n / 1024 / 1024).toFixed(2);
-    console.log(`  ${basename(file)}: ${info.changed} images, before ${mb(weights.before)} MB, desktop@2x avif ${mb(weights.desktop)} MB, mobile@2x avif ${mb(weights.mobile)} MB, largest-each ${mb(weights.largest)} MB (${Date.now() - t0}ms)`);
+    console.log(`  ${basename(file)}: ${info.originals} originals, ${info.created} derivatives written, ${info.changed} tags rewritten (${Date.now() - t0}ms)`);
+  }
+  const missing = [];
+  let checked = 0;
+  for (const file of files) {
+    const html = await readFile(file, 'utf8');
+    for (const rel of collectLocalUrls(html)) {
+      checked++;
+      const abs = join(dirname(file), rel);
+      let ok = false;
+      try {
+        const st = await stat(abs);
+        ok = st.size >= 32;
+      } catch { /* missing */ }
+      if (!ok) missing.push(`${basename(file)}: ${rel}`);
+    }
+  }
+  if (missing.length) {
+    console.error(`[optimize-galleries] ${missing.length} referenced files missing`);
+    for (const line of missing.slice(0, 30)) console.error(`  ${line}`);
+    process.exit(1);
   }
   await writeFile('/tmp/gallery-weight-report.json', JSON.stringify(summary, null, 2));
+  console.log(`[optimize-galleries] verified ${checked} referenced files`);
   console.log('[optimize-galleries] done');
 }
 
