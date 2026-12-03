@@ -113,7 +113,7 @@ function extract(slug, html) {
   const related = [];
   $('.related-weddings a').each((i, el) => {
     const href = $(el).attr('href') || '';
-    const m = href.match(/gallery-([^.]+)\.html/);
+    const m = href.match(/gallery-([a-z0-9-]+)/);
     if (m) related.push({ slug: m[1], sort_order: (i + 1) * 10 });
   });
 
